@@ -963,6 +963,10 @@ img {
   overflow: visible;
 }
 
+.globe__goat {
+  filter: drop-shadow(0 6px 9px rgba(0, 0, 0, 0.45));
+}
+
 .snow-layer {
   transform-box: view-box;
   transform-origin: 330px 310px;
@@ -1264,6 +1268,10 @@ img {
 .send-card__globe {
   width: 88%;
   height: auto;
+}
+
+.send-card__goat {
+  filter: brightness(0.84) saturate(1.35) contrast(1.04) drop-shadow(0 0.6px 0.8px rgba(10, 32, 48, 0.55));
 }
 
 .send-card__caption {

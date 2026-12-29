@@ -712,6 +712,63 @@
     sendLinkBusy = false;
   }
 
+  /* ---------- Выравнивание: верх шара чуть выше буквы «Ч» в заголовке ---------- */
+
+  let measureCtx = null;
+
+  /* Верх контура первой буквы «Ч»: линия шрифта + метрики canvas (Range возвращает площадку строки, а не контур глифа). */
+  function glyphInkTop(line) {
+    const range = document.createRange();
+    range.setStart(line.firstChild, 0);
+    range.setEnd(line.firstChild, 1);
+    const rect = range.getBoundingClientRect();
+    try {
+      const cs = window.getComputedStyle(line);
+      if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
+      measureCtx.font = cs.fontStyle + " " + cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
+      const m = measureCtx.measureText((line.textContent || "Ч").charAt(0));
+      const ascent = m.fontBoundingBoxAscent;
+      const ink = m.actualBoundingBoxAscent;
+      if (typeof ascent === "number" && typeof ink === "number") {
+        /* Range у текста возвращает площадку шрифта (ascent+descent), поэтому полуинтерлиньяж не нужен */
+        return rect.top + Math.max(0, ascent - ink);
+      }
+    } catch (error) {
+      /* остаёмся на площадке строки */
+    }
+    return rect.top;
+  }
+
+  function alignHeroVisual() {
+    if (!stage) return;
+    if (window.innerWidth <= 980) {
+      stage.style.transform = "";
+      return;
+    }
+    const line = document.querySelector(".hero__title-line");
+    if (!line || !line.firstChild) return;
+    stage.style.transform = "";
+    const inkTop = glyphInkTop(line);
+    const rect = stage.getBoundingClientRect();
+    const sphereTop = rect.top + rect.height * (72 / 724);
+    const header = document.querySelector(".site-header");
+    const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+    const minSphereTop = headerBottom + 6 + rect.height * (37 / 724);
+    const wanted = sphereTop - (inkTop - 6);
+    const allowed = sphereTop - minSphereTop;
+    const lift = Math.max(0, Math.min(140, wanted, allowed));
+    if (lift > 0) stage.style.transform = "translateY(" + (-lift).toFixed(1) + "px)";
+  }
+
+  let alignFrame = 0;
+  function scheduleHeroAlign() {
+    if (alignFrame) return;
+    alignFrame = window.requestAnimationFrame(() => {
+      alignFrame = 0;
+      alignHeroVisual();
+    });
+  }
+
   /* ---------- Запуск ---------- */
 
   const saved = loadState();
@@ -724,6 +781,17 @@
   renderControls();
   setupParallax();
   setupSound();
+
+  alignHeroVisual();
+  window.addEventListener('resize', scheduleHeroAlign);
+  window.addEventListener('load', scheduleHeroAlign);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      alignHeroVisual();
+      window.setTimeout(alignHeroVisual, 300);
+    });
+  }
+  window.setTimeout(alignHeroVisual, 1250);
 
   button.addEventListener('click', handleShake);
 
