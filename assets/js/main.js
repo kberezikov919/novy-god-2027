@@ -152,13 +152,28 @@
   const copyButton = $('copyButton');
   const copyLabel = $('copyLabel');
   const siteLink = $('siteLink');
+  const fortunePaper = $('fortunePaper');
+  const sendLink = $('sendLink');
+  const sendLinkLabel = $('sendLinkLabel');
+  const soundToggle = $('soundToggle');
+
+  const SOUND_KEY = 'snow-globe-2027-sound-v1';
+  const SITE_URL = 'https://kberezikov919.github.io/novy-god-2027/';
+  const SITE_TITLE = 'Шар добрых предсказаний';
+  const SHARE_TEXT = 'Загляните в шар – он выберет для вас добрые предсказания на 2027 год. Только три, и только хорошие.';
+  const FOLD_MS = 260;
+  const UNFOLD_MS = 480;
 
   let drawn = [];
   let active = 0;
   let isBusy = false;
+  let cardAnimating = false;
+  let cardTimer = 0;
   let drawTimer = 0;
   let animTimer = 0;
   let copyTimer = 0;
+  let sendLinkBusy = false;
+  let sendLinkTimer = 0;
   let tiltFrame = 0;
   let tiltX = 0;
   let tiltY = 0;
@@ -202,18 +217,141 @@
     return many;
   }
 
+  /* ---------- Звук: лёгкая озвучка действий (Web Audio, без файлов) ---------- */
+
+  let soundOn = true;
+  try {
+    soundOn = window.localStorage.getItem(SOUND_KEY) !== '0';
+  } catch (error) {
+    soundOn = true;
+  }
+
+  let audioCtx = null;
+
+  function getAudio() {
+    if (!soundOn) return null;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!audioCtx) {
+      try {
+        audioCtx = new Ctx();
+      } catch (error) {
+        audioCtx = null;
+        return null;
+      }
+    }
+    if (audioCtx.state === 'suspended') {
+      try {
+        audioCtx.resume();
+      } catch (error) {
+        /* ничего */
+      }
+    }
+    return audioCtx;
+  }
+
+  function tone(ctx, type, freq, start, dur, peak, glideTo) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, start);
+    if (glideTo) osc.frequency.exponentialRampToValueAtTime(glideTo, start + dur);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(peak, start + Math.min(0.02, dur * 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + dur + 0.03);
+  }
+
+  function swish(ctx, start, dur, fromFreq, toFreq, peak, q) {
+    const length = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) data[i] = Math.random() * 2 - 1;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = q || 0.8;
+    filter.frequency.setValueAtTime(fromFreq, start);
+    filter.frequency.exponentialRampToValueAtTime(toFreq, start + dur);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(peak, start + dur * 0.3);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    source.connect(filter).connect(gain).connect(ctx.destination);
+    source.start(start);
+    source.stop(start + dur + 0.02);
+  }
+
+  function playSound(name) {
+    if (!soundOn) return;
+    const ctx = getAudio();
+    if (!ctx) return;
+    const t = ctx.currentTime + 0.012;
+    try {
+      if (name === 'tap') {
+        tone(ctx, 'sine', 660, t, 0.09, 0.1, 880);
+        tone(ctx, 'triangle', 330, t, 0.06, 0.04);
+      } else if (name === 'shake') {
+        swish(ctx, t, 0.9, 800, 2400, 0.075, 0.7);
+        swish(ctx, t + 0.12, 0.7, 2400, 700, 0.05, 0.7);
+        const bells = [1760, 2217, 2637, 2093, 2960, 2349];
+        bells.forEach((freq, index) => {
+          tone(ctx, 'sine', freq, t + 0.06 + index * 0.11, 0.3, 0.035);
+        });
+      } else if (name === 'fold') {
+        swish(ctx, t, 0.26, 1900, 480, 0.06, 0.9);
+      } else if (name === 'unfold') {
+        swish(ctx, t, 0.46, 420, 2100, 0.06, 0.9);
+        tone(ctx, 'sine', 1318.5, t + 0.26, 0.38, 0.055);
+        tone(ctx, 'sine', 1975.5, t + 0.33, 0.42, 0.045);
+      } else if (name === 'send') {
+        tone(ctx, 'triangle', 1318.5, t, 0.16, 0.075);
+        tone(ctx, 'sine', 1760, t + 0.09, 0.3, 0.07);
+        tone(ctx, 'sine', 2637, t + 0.09, 0.24, 0.025);
+      }
+    } catch (error) {
+      /* Звук не должен ломать игру. */
+    }
+  }
+
+  function renderSoundToggle() {
+    if (!soundToggle) return;
+    soundToggle.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+    soundToggle.setAttribute('aria-label', soundOn ? 'Выключить звук' : 'Включить звук');
+    soundToggle.title = soundOn ? 'Звук включён' : 'Звук выключен';
+  }
+
+  function setupSound() {
+    renderSoundToggle();
+    if (!soundToggle) return;
+    soundToggle.addEventListener('click', () => {
+      soundOn = !soundOn;
+      try {
+        window.localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0');
+      } catch (error) {
+        /* ничего */
+      }
+      renderSoundToggle();
+      if (soundOn) {
+        getAudio();
+        playSound('tap');
+      }
+    });
+  }
+
   /* ---------- Отрисовка билета, счётчика и истории ---------- */
 
-  function renderCard(options = {}) {
-    const animate = Boolean(options.animate);
-    const quick = Boolean(options.quick);
+  function paintCard() {
     const item = drawn[active] ? byId.get(drawn[active]) : null;
 
     if (!item) {
       card.classList.add('fortune--empty');
       labelEl.textContent = 'Ваше предсказание';
       tagEl.textContent = 'пока в тумане';
-      textEl.textContent = 'Шар ещё молчит. Встряхните его – и он прошепчет что-то доброе про ваш 2027 год.';
+      textEl.textContent = 'Шар ещё молчит. Загляните в него – и он прошепчет что-то доброе про ваш 2027 год.';
       countEl.textContent = '00 / 03';
     } else {
       card.classList.remove('fortune--empty');
@@ -222,20 +360,46 @@
       textEl.textContent = item.text;
       countEl.textContent = String(active + 1).padStart(2, '0') + ' / 03';
     }
+  }
 
-    if (animate) {
-      body.classList.remove('is-revealing');
-      void body.offsetWidth;
-      body.style.setProperty('--reveal-duration', quick ? '280ms' : '560ms');
-      body.classList.add('is-revealing');
+  /* Смена предсказания: лист билета сворачивается влево к корешку «2027» (корешок статичен)
+     и сразу разворачивается вправо с новым текстом. */
+  function renderCard(options = {}) {
+    const animate = Boolean(options.animate) && !motionQuery.matches && fortunePaper;
+    window.clearTimeout(cardTimer);
+
+    if (!animate) {
+      if (fortunePaper) fortunePaper.classList.remove('is-folding', 'is-unfolding');
+      cardAnimating = false;
+      paintCard();
+      if (typeof options.onDone === 'function') options.onDone();
+      return;
     }
+
+    cardAnimating = true;
+    fortunePaper.classList.remove('is-unfolding');
+    void fortunePaper.offsetWidth;
+    fortunePaper.classList.add('is-folding');
+    playSound('fold');
+
+    cardTimer = window.setTimeout(() => {
+      paintCard();
+      fortunePaper.classList.remove('is-folding');
+      void fortunePaper.offsetWidth;
+      fortunePaper.classList.add('is-unfolding');
+      playSound('unfold');
+      cardTimer = window.setTimeout(() => {
+        fortunePaper.classList.remove('is-unfolding');
+        cardAnimating = false;
+        if (typeof options.onDone === 'function') options.onDone();
+      }, UNFOLD_MS);
+    }, FOLD_MS);
   }
 
   function remainingLabel(remaining) {
-    if (remaining === 0) return 'Все три встряски позади';
-    if (remaining === 3) return 'В запасе 3 встряски';
-    const noun = plural(remaining, 'встряска', 'встряски', 'встрясок');
-    return remaining === 1 ? 'Осталась 1 ' + noun : 'Осталось ' + remaining + ' ' + noun;
+    if (remaining === 0) return 'Все три предсказания ваши';
+    if (remaining === 3) return 'Можно спросить 3 раза';
+    return 'Можно спросить ещё ' + remaining + ' ' + plural(remaining, 'раз', 'раза', 'раз');
   }
 
   function renderControls() {
@@ -255,15 +419,15 @@
     }
 
     if (remaining === 0) {
-      buttonLabel.textContent = 'Три предсказания ваши';
+      buttonLabel.textContent = 'Ваши предсказания обязательно сбудутся';
     } else if (isBusy) {
       buttonLabel.textContent = 'Снег кружится…';
     } else if (remaining === 3) {
-      buttonLabel.textContent = 'Встряхнуть шар';
+      buttonLabel.textContent = 'Получить предсказание';
     } else if (remaining === 2) {
-      buttonLabel.textContent = 'Встряхнуть ещё раз';
+      buttonLabel.textContent = 'Возьмите ещё';
     } else {
-      buttonLabel.textContent = 'Встряхнуть в последний раз';
+      buttonLabel.textContent = 'Возьмите последнее';
     }
 
     attemptsText.textContent = remainingLabel(remaining);
@@ -302,10 +466,10 @@
   }
 
   function selectPrediction(index) {
-    if (isBusy || index === active || index < 0 || index >= drawn.length) return;
+    if (isBusy || cardAnimating || index === active || index < 0 || index >= drawn.length) return;
     active = index;
     saveState();
-    renderCard({ animate: true, quick: true });
+    renderCard({ animate: true });
     renderHistory();
   }
 
@@ -329,7 +493,7 @@
   }
 
   function handleShake() {
-    if (isBusy || drawn.length >= MAX_SHAKES) return;
+    if (isBusy || cardAnimating || drawn.length >= MAX_SHAKES) return;
 
     isBusy = true;
     const reduced = motionQuery.matches;
@@ -340,6 +504,7 @@
     stage.classList.remove('is-shaking');
     void stage.offsetWidth;
     stage.classList.add('is-shaking');
+    playSound('shake');
 
     renderControls();
 
@@ -476,17 +641,75 @@
 
   async function handleCopy() {
     if (!copyButton || !copyLabel || !siteLink) return;
+    playSound('tap');
     const copied = await copyText(siteLink.href);
 
     window.clearTimeout(copyTimer);
     copyButton.classList.toggle('is-copied', copied);
     copyLabel.textContent = copied ? 'Ссылка скопирована' : 'Выделите ссылку выше';
-    if (copied) trackGoal('link_copy');
+    if (copied) {
+      trackGoal('link_copy');
+      playSound('send');
+    }
 
     copyTimer = window.setTimeout(() => {
       copyButton.classList.remove('is-copied');
       copyLabel.textContent = 'Скопировать ссылку';
     }, 2400);
+  }
+
+  /* ---------- «Отправить ссылку» из баннера ---------- */
+
+  async function handleSendLink() {
+    if (!sendLink || sendLinkBusy) return;
+    sendLinkBusy = true;
+    playSound('tap');
+
+    const url = siteLink ? siteLink.href : SITE_URL;
+    const shareData = { title: SITE_TITLE, text: SHARE_TEXT, url: url };
+    let outcome = '';
+    let shared = false;
+
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share(shareData);
+        shared = true;
+        outcome = 'shared';
+      } catch (error) {
+        if (error && error.name === 'AbortError') {
+          sendLinkBusy = false;
+          return;
+        }
+      }
+    }
+
+    if (!shared) {
+      const copied = await copyText(url);
+      outcome = copied ? 'copied' : 'failed';
+    }
+
+    trackGoal('share_link', { result: outcome });
+    if (outcome === 'shared' || outcome === 'copied') {
+      playSound('send');
+      if (outcome === 'copied') trackGoal('link_copy');
+    }
+
+    window.clearTimeout(sendLinkTimer);
+    if (sendLinkLabel) {
+      sendLinkLabel.textContent = outcome === 'shared'
+        ? 'Отправлено!'
+        : outcome === 'copied'
+          ? 'Ссылка скопирована'
+          : 'Не получилось – скопируйте ниже';
+    }
+    sendLink.classList.toggle('is-done', outcome !== 'failed');
+
+    sendLinkTimer = window.setTimeout(() => {
+      if (sendLinkLabel) sendLinkLabel.textContent = 'Отправить ссылку';
+      sendLink.classList.remove('is-done');
+    }, 2600);
+
+    sendLinkBusy = false;
   }
 
   /* ---------- Запуск ---------- */
@@ -500,11 +723,15 @@
   renderHistory();
   renderControls();
   setupParallax();
+  setupSound();
 
   button.addEventListener('click', handleShake);
-  body.addEventListener('animationend', () => body.classList.remove('is-revealing'));
 
   if (copyButton) {
     copyButton.addEventListener('click', handleCopy);
+  }
+
+  if (sendLink) {
+    sendLink.addEventListener('click', handleSendLink);
   }
 })();
