@@ -119,6 +119,19 @@
   const byId = new Map(PREDICTIONS.map((item) => [item.id, item]));
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
+  /* ---------- Метрика: события игры ---------- */
+
+  function trackGoal(name, params) {
+    try {
+      if (typeof window.ym === 'function' && window.YM_COUNTER_ID) {
+        if (params) window.ym(window.YM_COUNTER_ID, 'reachGoal', name, params);
+        else window.ym(window.YM_COUNTER_ID, 'reachGoal', name);
+      }
+    } catch (error) {
+      /* Если счётчик недоступен, игре это не мешает. */
+    }
+  }
+
   const $ = (id) => document.getElementById(id);
 
   const card = $('fortune');
@@ -311,6 +324,8 @@
     saveState();
     renderCard({ animate: true });
     renderHistory();
+    trackGoal('shake_' + drawn.length);
+    trackGoal('shake', { attempt: drawn.length, prediction: pick.id });
   }
 
   function handleShake() {
@@ -466,6 +481,7 @@
     window.clearTimeout(copyTimer);
     copyButton.classList.toggle('is-copied', copied);
     copyLabel.textContent = copied ? 'Ссылка скопирована' : 'Выделите ссылку выше';
+    if (copied) trackGoal('link_copy');
 
     copyTimer = window.setTimeout(() => {
       copyButton.classList.remove('is-copied');
