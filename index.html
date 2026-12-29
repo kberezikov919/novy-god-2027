@@ -15,17 +15,17 @@
   <meta property="og:title" content="Шар добрых предсказаний – что готовит новый год?">
   <meta property="og:description" content="Загляните в шар – он выберет для вас добрые предсказания на 2027 год. Только три, и только хорошие.">
   <meta property="og:url" content="https://kberezikov919.github.io/novy-god-2027/">
-  <meta property="og:image" content="https://kberezikov919.github.io/novy-god-2027/assets/og.jpg?v=7">
+  <meta property="og:image" content="https://kberezikov919.github.io/novy-god-2027/assets/og.jpg?v=8">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Шар добрых предсказаний – что готовит новый год?">
   <meta name="twitter:description" content="Загляните в шар – он выберет для вас добрые предсказания на 2027 год. Только три, и только хорошие.">
-  <meta name="twitter:image" content="https://kberezikov919.github.io/novy-god-2027/assets/og.jpg?v=7">
+  <meta name="twitter:image" content="https://kberezikov919.github.io/novy-god-2027/assets/og.jpg?v=8">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="preload" href="assets/fonts/oranienbaum-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/onest-400-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=8">
   <!-- Yandex.Metrika counter -->
   <script>
     window.YM_COUNTER_ID = 116206451;
@@ -39,7 +39,7 @@
   </script>
   <noscript><div><img src="https://mc.yandex.ru/watch/116206451" style="position:absolute; left:-9999px;" alt=""></div></noscript>
   <!-- /Yandex.Metrika counter -->
-  <script src="assets/js/main.js" defer></script>
+  <script src="assets/js/main.js?v=8" defer></script>
 </head>
 <body id="top">
   <a class="skip-link" href="#fortune">Перейти к предсказанию</a>
@@ -89,7 +89,24 @@
 
     <main>
       <section class="hero" aria-labelledby="hero-title">
-        <div class="hero__year" aria-hidden="true">2027</div>
+        <svg class="hero__year" viewBox="0 0 700 300" preserveAspectRatio="xMaxYMid meet" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="year-shine" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="236" y2="104" spreadMethod="repeat">
+              <stop offset="0" stop-color="#FFD9A0" stop-opacity="1"/>
+              <stop offset="0.25" stop-color="#FFD9A0" stop-opacity="0.67"/>
+              <stop offset="0.5" stop-color="#FFD9A0" stop-opacity="0.34"/>
+              <stop offset="0.75" stop-color="#FFD9A0" stop-opacity="0.67"/>
+              <stop offset="1" stop-color="#FFD9A0" stop-opacity="1"/>
+              <animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="236 104" dur="6.5s" repeatCount="indefinite"/>
+            </linearGradient>
+            <filter id="year-glow" x="-8%" y="-25%" width="116%" height="150%">
+              <feGaussianBlur stdDeviation="5.5"/>
+            </filter>
+          </defs>
+          <text class="year-base" x="5" y="236" textLength="690" lengthAdjust="spacingAndGlyphs">2027</text>
+          <text class="year-glow" x="5" y="236" textLength="690" lengthAdjust="spacingAndGlyphs" filter="url(#year-glow)">2027<animate attributeName="stroke-opacity" values="0.5;0.72;0.55;0.72;0.5" dur="9s" repeatCount="indefinite"/></text>
+          <text class="year-core" x="5" y="236" textLength="690" lengthAdjust="spacingAndGlyphs">2027<animate attributeName="stroke-opacity" values="0.82;1;0.88;1;0.82" dur="9s" repeatCount="indefinite"/></text>
+        </svg>
 
         <div class="hero__copy">
           <h1 class="hero__title intro" id="hero-title" style="--d:120ms" aria-label="Что готовит новый год?">

@@ -395,15 +395,37 @@ img {
   z-index: -1;
   top: 2%;
   right: -5%;
-  color: transparent;
-  font-family: var(--display);
-  font-size: clamp(18rem, 33vw, 31rem);
-  font-weight: 400;
-  line-height: 0.78;
-  letter-spacing: -0.045em;
-  -webkit-text-stroke: 1.2px rgba(245, 233, 211, 0.11);
+  width: clamp(36rem, 56vw, 60rem);
+  height: auto;
+  overflow: visible;
   pointer-events: none;
   user-select: none;
+}
+
+.hero__year text {
+  font-family: var(--display);
+  font-size: 300px;
+  font-weight: 400;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hero__year .year-base {
+  stroke: rgba(245, 233, 211, 0.1);
+  stroke-width: 2;
+}
+
+.hero__year .year-glow {
+  stroke: url(#year-shine);
+  stroke-width: 6.5;
+  stroke-opacity: 0.6;
+}
+
+.hero__year .year-core {
+  stroke: url(#year-shine);
+  stroke-width: 2.4;
+  stroke-opacity: 0.95;
 }
 
 .hero__copy {
@@ -494,36 +516,8 @@ img {
   will-change: transform;
 }
 
-.fortune__paper.is-folding {
-  animation: sheetFold 430ms cubic-bezier(0.45, 0.05, 0.5, 0.95) both;
-}
-
-.fortune__paper.is-unfolding {
-  animation: sheetUnfold 740ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
-}
-
-/* Лист мягко уходит вглубь к корешку и так же неспешно возвращается с новым текстом */
-@keyframes sheetFold {
-  0% {
-    transform: rotateY(0deg);
-    filter: brightness(1);
-  }
-  100% {
-    transform: rotateY(76deg);
-    filter: brightness(0.93);
-  }
-}
-
-@keyframes sheetUnfold {
-  0% {
-    transform: rotateY(76deg);
-    filter: brightness(0.93);
-  }
-  100% {
-    transform: rotateY(0deg);
-    filter: brightness(1);
-  }
-}
+/* Четыре этапа смены предсказания (растворение текста → уход вглубь → остановка → возврат)
+   ведёт main.js покадрово, в такт мелодии. */
 
 .fortune.intro {
   animation-name: introFortune;
@@ -1273,6 +1267,69 @@ img {
 .send-card__globe {
   width: 88%;
   height: auto;
+  transform-origin: 50% 72%;
+  animation: sendGlobeSway 6.5s cubic-bezier(0.37, 0.08, 0.3, 1) infinite;
+}
+
+.send-card.is-shaking .send-card__globe {
+  animation: sendGlobeShake 1250ms cubic-bezier(0.37, 0.08, 0.3, 1) both;
+}
+
+@keyframes sendGlobeSway {
+  0%,
+  56%,
+  100% {
+    transform: rotate(0deg) translateY(0);
+  }
+  60% {
+    transform: rotate(-2.4deg) translateY(-1px);
+  }
+  65% {
+    transform: rotate(2.2deg);
+  }
+  70% {
+    transform: rotate(-1.6deg);
+  }
+  75% {
+    transform: rotate(1.1deg);
+  }
+  80% {
+    transform: rotate(-0.6deg);
+  }
+  86% {
+    transform: rotate(0.25deg);
+  }
+}
+
+@keyframes sendGlobeShake {
+  0%,
+  100% {
+    transform: rotate(0deg) translateY(0);
+  }
+  7% {
+    transform: rotate(-4.6deg) translateY(-1.5px);
+  }
+  18% {
+    transform: rotate(4.2deg);
+  }
+  30% {
+    transform: rotate(-3.2deg);
+  }
+  44% {
+    transform: rotate(2.4deg);
+  }
+  58% {
+    transform: rotate(-1.6deg);
+  }
+  72% {
+    transform: rotate(0.9deg);
+  }
+  85% {
+    transform: rotate(-0.4deg);
+  }
+  94% {
+    transform: rotate(0.15deg);
+  }
 }
 
 .send-card__goat {
@@ -1577,7 +1634,7 @@ img {
   .hero__year {
     top: 6%;
     right: -2%;
-    font-size: clamp(15rem, 50vw, 27rem);
+    width: clamp(30rem, 64vw, 46rem);
   }
 
   .share {
@@ -1863,13 +1920,6 @@ img {
     display: none;
   }
 
-  .fortune__paper.is-folding,
-  .fortune__paper.is-unfolding {
-    animation: none !important;
-    transform: none !important;
-    filter: none !important;
-  }
-
   .shake-btn,
   .history__tab,
   .copy-btn,
@@ -1877,5 +1927,9 @@ img {
   .qr-card,
   .sound-toggle {
     transition-duration: 0.01ms;
+  }
+
+  .send-card__globe {
+    animation: none !important;
   }
 }

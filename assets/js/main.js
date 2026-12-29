@@ -163,19 +163,17 @@
   const SHARE_TEXT = 'Загляните в шар – он выберет для вас добрые предсказания на 2027 год. Только три, и только хорошие.';
   const SHAKE_MS = 1250;
   const SHAKE_PAUSE_MS = 380;
-  const FOLD_MS = 430;
-  const UNFOLD_MS = 740;
 
   let drawn = [];
   let active = 0;
   let isBusy = false;
   let cardAnimating = false;
-  let cardTimer = 0;
-  let drawTimer = 0;
+    let drawTimer = 0;
   let animTimer = 0;
   let copyTimer = 0;
   let sendLinkBusy = false;
   let sendLinkTimer = 0;
+  let sendLinkShakeTimer = 0;
   let tiltFrame = 0;
   let tiltX = 0;
   let tiltY = 0;
@@ -343,6 +341,20 @@
     [NOTE.C5, 0.5], [NOTE.A5, 0.5], [NOTE.A5, 0.5], [NOTE.Bb5, 0.5], [NOTE.D6, 0.5], [NOTE.C6, 1]
   ];
 
+  const REVEAL_UNIT = 0.4;
+  const TAB_UNIT = 0.36;
+
+  /* Полная длительность мелодии (включая затухание последней ноты) – под неё подстраивается анимация карточки. */
+  function melodyLength(notes, unit) {
+    let before = 0;
+    for (let i = 0; i < notes.length - 1; i += 1) before += notes[i][1] * unit;
+    const last = notes[notes.length - 1];
+    return before + Math.max(0.42, last[1] * unit * 2.1) + 0.04;
+  }
+
+  const REVEAL_TOTAL = melodyLength(MELODY_REVEAL, REVEAL_UNIT);
+  const TAB_TOTAL = melodyLength(MELODY_TAB, TAB_UNIT);
+
   function playSound(name) {
     if (!soundOn) return;
     const ctx = getAudio();
@@ -356,10 +368,10 @@
         playIce(ctx, t, SHAKE_MS / 1000 - 0.05);
       } else if (name === "reveal") {
         const bus = echoBus(ctx, 0.26, 0.26, 0.22);
-        playMelody(ctx, MELODY_REVEAL, t, 0.4, 0.21, bus);
+        playMelody(ctx, MELODY_REVEAL, t, REVEAL_UNIT, 0.21, bus);
       } else if (name === "tab") {
         const bus = echoBus(ctx, 0.24, 0.22, 0.18);
-        playMelody(ctx, MELODY_TAB, t, 0.36, 0.15, bus);
+        playMelody(ctx, MELODY_TAB, t, TAB_UNIT, 0.15, bus);
       } else if (name === "send") {
         const bus = echoBus(ctx, 0.22, 0.25, 0.2);
         const run = [[NOTE.C5, 0.5], [NOTE.E5, 0.5], [NOTE.G5, 0.5], [NOTE.C6, 0.5], [NOTE.E6, 0.5], [NOTE.G6, 0.5], [NOTE.C7, 0.9]];
@@ -418,37 +430,123 @@
     }
   }
 
-  /* Смена предсказания: лист билета сворачивается влево к корешку «2027» (корешок статичен)
-     и сразу разворачивается вправо с новым текстом. */
+  /* Смена предсказания – четыре плавных этапа, по длительности ровно в такт мелодии:
+     1) текст растворяется; на 3/4 растворения карточка трогается;
+     2) карточка мягко уходит вглубь к корешку «2027» (Ease In Out) и замирает на мгновение;
+     3) так же плавно возвращается (Ease In Out); на 3/4 обратного пути начинает проявляться новый текст;
+     4) остановившаяся карточка досветляет последнюю четверть текста. */
+  const CARD_PHASE = {
+    fadeOutEnd: 0.2,   /* текст растворён */
+    moveStart: 0.15,   /* 3/4 текста растворено – карточка начинает движение */
+    foldEnd: 0.4,      /* наибольшее отклонение */
+    holdEnd: 0.47,     /* чуть заметная остановка */
+    unfoldEnd: 0.83,   /* карточка вернулась на место */
+    maxAngle: 62
+  };
+
+  let cardRaf = 0;
+
+  function easeInOutCubic(t) {
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+
+  function easeInOutSine(t) {
+    return -(Math.cos(Math.PI * t) - 1) / 2;
+  }
+
   function renderCard(options = {}) {
-    const animate = Boolean(options.animate) && !motionQuery.matches && fortunePaper;
-    window.clearTimeout(cardTimer);
+    const animate = Boolean(options.animate) && !motionQuery.matches && fortunePaper && typeof window.requestAnimationFrame === "function";
+    window.cancelAnimationFrame(cardRaf);
 
     if (!animate) {
-      if (fortunePaper) fortunePaper.classList.remove('is-folding', 'is-unfolding');
+      if (fortunePaper) {
+        fortunePaper.classList.remove("is-folding", "is-unfolding");
+        fortunePaper.style.transform = "";
+        fortunePaper.style.filter = "";
+        delete fortunePaper.dataset.phase;
+      }
+      body.style.opacity = "";
       cardAnimating = false;
       paintCard();
-      if (typeof options.onDone === 'function') options.onDone();
+      if (typeof options.onDone === "function") options.onDone();
       return;
     }
 
+    const soundName = options.sound === "tab" ? "tab" : "reveal";
+    const total = (soundName === "tab" ? TAB_TOTAL : REVEAL_TOTAL) * 1000;
+    const P = CARD_PHASE;
     cardAnimating = true;
-    fortunePaper.classList.remove('is-unfolding');
-    void fortunePaper.offsetWidth;
-    fortunePaper.classList.add('is-folding');
+    playSound(soundName);
+    let painted = false;
+    const started = performance.now();
+    const setPhase = (phase) => {
+      if (fortunePaper.dataset.phase !== phase) fortunePaper.dataset.phase = phase;
+    };
 
-    cardTimer = window.setTimeout(() => {
-      paintCard();
-      fortunePaper.classList.remove('is-folding');
-      void fortunePaper.offsetWidth;
-      fortunePaper.classList.add('is-unfolding');
-      playSound(options.sound === 'tab' ? 'tab' : 'reveal');
-      cardTimer = window.setTimeout(() => {
-        fortunePaper.classList.remove('is-unfolding');
+    const frame = (now) => {
+      const t = Math.min(1, Math.max(0, (now - started) / total));
+
+      /* 1. Растворение старого текста (плавное начало и завершение) */
+      let out = 1;
+      if (t < P.fadeOutEnd) out = 1 - easeInOutSine(t / P.fadeOutEnd);
+      else out = 0;
+      if (!painted && t >= P.fadeOutEnd) {
+        paintCard();
+        painted = true;
+      }
+
+      /* 2-3. Движение листа: прямо (Ease In Out) → остановка → обратно (Ease In Out) */
+      let angle = 0;
+      if (t >= P.moveStart && t < P.foldEnd) {
+        angle = P.maxAngle * easeInOutCubic((t - P.moveStart) / (P.foldEnd - P.moveStart));
+      } else if (t >= P.foldEnd && t < P.holdEnd) {
+        angle = P.maxAngle;
+      } else if (t >= P.holdEnd && t < P.unfoldEnd) {
+        angle = P.maxAngle * (1 - easeInOutCubic((t - P.holdEnd) / (P.unfoldEnd - P.holdEnd)));
+      }
+
+      /* 4. Проявление текста: 0 → 3/4 на последней четверти пути, 3/4 → 1 на стоящей карточке */
+      let inn = 0;
+      if (t >= P.holdEnd && t < P.unfoldEnd) {
+        const back = easeInOutCubic((t - P.holdEnd) / (P.unfoldEnd - P.holdEnd));
+        if (back > 0.75) inn = 0.75 * easeInOutSine((back - 0.75) / 0.25);
+      } else if (t >= P.unfoldEnd) {
+        inn = 0.75 + 0.25 * easeInOutSine((t - P.unfoldEnd) / (1 - P.unfoldEnd));
+      }
+
+      body.style.opacity = (painted ? inn : out).toFixed(3);
+      if (angle > 0.02) {
+        fortunePaper.style.transform = "rotateY(" + angle.toFixed(2) + "deg)";
+        fortunePaper.style.filter = "brightness(" + (1 - 0.05 * (angle / P.maxAngle)).toFixed(3) + ")";
+      } else {
+        fortunePaper.style.transform = "";
+        fortunePaper.style.filter = "";
+      }
+
+      if (t < P.moveStart) setPhase("out");
+      else if (t < P.foldEnd) setPhase("fold");
+      else if (t < P.holdEnd) setPhase("hold");
+      else if (t < P.unfoldEnd) setPhase("unfold");
+      else setPhase("in");
+
+      if (t < 1) {
+        cardRaf = window.requestAnimationFrame(frame);
+      } else {
+        if (!painted) paintCard();
+        body.style.opacity = "";
+        fortunePaper.style.transform = "";
+        fortunePaper.style.filter = "";
+        delete fortunePaper.dataset.phase;
         cardAnimating = false;
-        if (typeof options.onDone === 'function') options.onDone();
-      }, UNFOLD_MS);
-    }, FOLD_MS);
+        if (typeof options.onDone === "function") options.onDone();
+      }
+    };
+
+    setPhase("out");
+    body.style.opacity = "1";
+    fortunePaper.style.transform = "";
+    fortunePaper.style.filter = "";
+    cardRaf = window.requestAnimationFrame(frame);
   }
 
   function remainingLabel(remaining) {
@@ -719,6 +817,11 @@
     if (!sendLink || sendLinkBusy) return;
     sendLinkBusy = true;
     playSound('tap');
+    sendLink.classList.remove('is-shaking');
+    void sendLink.offsetWidth;
+    sendLink.classList.add('is-shaking');
+    window.clearTimeout(sendLinkShakeTimer);
+    sendLinkShakeTimer = window.setTimeout(() => sendLink.classList.remove('is-shaking'), 1300);
 
     const url = siteLink ? siteLink.href : SITE_URL;
     const shareData = { title: SITE_TITLE, text: SHARE_TEXT, url: url };
@@ -822,6 +925,23 @@
       alignFrame = 0;
       alignHeroVisual();
     });
+  }
+
+  /* ---------- Цифры 2027 за шаром: мерцание контура ---------- */
+
+  const heroYear = document.querySelector('.hero__year');
+
+  function syncYearMotion() {
+    if (!heroYear || typeof heroYear.pauseAnimations !== 'function') return;
+    if (motionQuery.matches) heroYear.pauseAnimations();
+    else heroYear.unpauseAnimations();
+  }
+
+  syncYearMotion();
+  if (typeof motionQuery.addEventListener === 'function') {
+    motionQuery.addEventListener('change', syncYearMotion);
+  } else if (typeof motionQuery.addListener === 'function') {
+    motionQuery.addListener(syncYearMotion);
   }
 
   /* ---------- Запуск ---------- */
