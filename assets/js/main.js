@@ -430,18 +430,23 @@
     }
   }
 
-  /* Смена предсказания – четыре плавных этапа, по длительности ровно в такт мелодии:
-     1) текст растворяется; на 3/4 растворения карточка трогается;
-     2) карточка мягко уходит вглубь к корешку «2027» (Ease In Out) и замирает на мгновение;
-     3) так же плавно возвращается (Ease In Out); на 3/4 обратного пути начинает проявляться новый текст;
-     4) остановившаяся карточка досветляет последнюю четверть текста. */
+  /* Смена предсказания – четыре плавных этапа; вся анимация длится ровно столько же, сколько мелодия.
+     1) Текст растворяется на 3/4 – и карточка трогается, не дожидаясь, пока он исчезнет: оставшаяся
+        четверть текста тает на первых ~45° поворота, так что видно, как текст уезжает вместе с листом.
+     2) Пустая карточка мягко уходит вглубь к корешку «2027» (Ease In Out) и замирает на 0,2 с.
+     3) Так же плавно возвращается (Ease In Out); ещё на повёрнутой карточке (с ~45°) начинает
+        проявляться новый текст – к приземлению он виден на 3/4.
+     4) Последнюю четверть текста карточка досветляет уже стоя. */
   const CARD_PHASE = {
-    fadeOutEnd: 0.2,   /* текст растворён */
-    moveStart: 0.15,   /* 3/4 текста растворено – карточка начинает движение */
-    foldEnd: 0.4,      /* наибольшее отклонение */
-    holdEnd: 0.47,     /* чуть заметная остановка */
-    unfoldEnd: 0.83,   /* карточка вернулась на место */
-    maxAngle: 62
+    maxAngle: 62,
+    holdMs: 200,        /* короткая остановка в крайней точке */
+    preFade: 0.19,      /* доля времени (без остановки): текст тает на 3/4, карточка ещё стоит */
+    fold: 0.26,         /* уход вглубь */
+    back: 0.36,         /* возврат */
+    settle: 0.19,       /* досветка последней четверти на стоящей карточке */
+    outAtMotion: 0.28,  /* сколько текста осталось, когда карточка трогается */
+    outGoneAt: 0.8,     /* на какой доле поворота догорает старый текст */
+    inStart: 0.12       /* с какой доли обратного пути (по углу) проступает новый текст */
   };
 
   let cardRaf = 0;
@@ -454,13 +459,16 @@
     return -(Math.cos(Math.PI * t) - 1) / 2;
   }
 
+  function easeInQuad(t) {
+    return t * t;
+  }
+
   function renderCard(options = {}) {
     const animate = Boolean(options.animate) && !motionQuery.matches && fortunePaper && typeof window.requestAnimationFrame === "function";
     window.cancelAnimationFrame(cardRaf);
 
     if (!animate) {
       if (fortunePaper) {
-        fortunePaper.classList.remove("is-folding", "is-unfolding");
         fortunePaper.style.transform = "";
         fortunePaper.style.filter = "";
         delete fortunePaper.dataset.phase;
@@ -475,6 +483,15 @@
     const soundName = options.sound === "tab" ? "tab" : "reveal";
     const total = (soundName === "tab" ? TAB_TOTAL : REVEAL_TOTAL) * 1000;
     const P = CARD_PHASE;
+    const rest = Math.max(1, total - P.holdMs);
+    const T1 = rest * P.preFade;              /* текст растворён на 3/4 – старт движения */
+    const T2 = T1 + rest * P.fold;            /* крайняя точка */
+    const T3 = T2 + P.holdMs;                 /* конец остановки */
+    const T4 = T3 + rest * P.back;            /* карточка вернулась */
+    /* Момент, когда старый текст догорел (поворот на outGoneAt): обратная функция Ease In Out Cubic */
+    const foldAtPaint = 1 - Math.cbrt(2 * (1 - P.outGoneAt)) / 2;
+    const paintAt = T1 + foldAtPaint * (T2 - T1);
+
     cardAnimating = true;
     playSound(soundName);
     let painted = false;
@@ -484,34 +501,41 @@
     };
 
     const frame = (now) => {
-      const t = Math.min(1, Math.max(0, (now - started) / total));
+      const t = Math.min(total, Math.max(0, now - started));
 
-      /* 1. Растворение старого текста (плавное начало и завершение) */
-      let out = 1;
-      if (t < P.fadeOutEnd) out = 1 - easeInOutSine(t / P.fadeOutEnd);
-      else out = 0;
-      if (!painted && t >= P.fadeOutEnd) {
+      /* Угол поворота листа вокруг корешка */
+      let angle = 0;
+      let back = 0; /* прогресс возврата 0..1 (уже с Ease In Out) */
+      if (t >= T1 && t < T2) {
+        angle = P.maxAngle * easeInOutCubic((t - T1) / (T2 - T1));
+      } else if (t >= T2 && t < T3) {
+        angle = P.maxAngle;
+      } else if (t >= T3 && t < T4) {
+        back = easeInOutCubic((t - T3) / (T4 - T3));
+        angle = P.maxAngle * (1 - back);
+      }
+
+      if (!painted && t >= paintAt) {
         paintCard();
         painted = true;
       }
 
-      /* 2-3. Движение листа: прямо (Ease In Out) → остановка → обратно (Ease In Out) */
-      let angle = 0;
-      if (t >= P.moveStart && t < P.foldEnd) {
-        angle = P.maxAngle * easeInOutCubic((t - P.moveStart) / (P.foldEnd - P.moveStart));
-      } else if (t >= P.foldEnd && t < P.holdEnd) {
-        angle = P.maxAngle;
-      } else if (t >= P.holdEnd && t < P.unfoldEnd) {
-        angle = P.maxAngle * (1 - easeInOutCubic((t - P.holdEnd) / (P.unfoldEnd - P.holdEnd)));
+      /* Старый текст: 1 → 3/4 до старта движения, затем последняя четверть тает на первых градусах поворота */
+      let out = 0;
+      if (t < T1) {
+        out = 1 - (1 - P.outAtMotion) * easeInOutSine(t / T1);
+      } else if (t < T2) {
+        const p = easeInOutCubic((t - T1) / (T2 - T1));
+        out = P.outAtMotion * (1 - easeInQuad(Math.min(1, p / P.outGoneAt)));
       }
 
-      /* 4. Проявление текста: 0 → 3/4 на последней четверти пути, 3/4 → 1 на стоящей карточке */
+      /* Новый текст: проступает ещё на повёрнутой карточке, к приземлению виден на 3/4,
+         последняя четверть – уже на стоящей карточке */
       let inn = 0;
-      if (t >= P.holdEnd && t < P.unfoldEnd) {
-        const back = easeInOutCubic((t - P.holdEnd) / (P.unfoldEnd - P.holdEnd));
-        if (back > 0.75) inn = 0.75 * easeInOutSine((back - 0.75) / 0.25);
-      } else if (t >= P.unfoldEnd) {
-        inn = 0.75 + 0.25 * easeInOutSine((t - P.unfoldEnd) / (1 - P.unfoldEnd));
+      if (t >= T3 && t < T4) {
+        if (back > P.inStart) inn = 0.75 * easeInOutSine((back - P.inStart) / (1 - P.inStart));
+      } else if (t >= T4) {
+        inn = 0.75 + 0.25 * easeInOutSine(Math.min(1, (t - T4) / (total - T4)));
       }
 
       body.style.opacity = (painted ? inn : out).toFixed(3);
@@ -523,13 +547,13 @@
         fortunePaper.style.filter = "";
       }
 
-      if (t < P.moveStart) setPhase("out");
-      else if (t < P.foldEnd) setPhase("fold");
-      else if (t < P.holdEnd) setPhase("hold");
-      else if (t < P.unfoldEnd) setPhase("unfold");
+      if (t < T1) setPhase("out");
+      else if (t < T2) setPhase("fold");
+      else if (t < T3) setPhase("hold");
+      else if (t < T4) setPhase("unfold");
       else setPhase("in");
 
-      if (t < 1) {
+      if (t < total) {
         cardRaf = window.requestAnimationFrame(frame);
       } else {
         if (!painted) paintCard();
