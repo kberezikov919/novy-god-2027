@@ -161,8 +161,10 @@
   const SITE_URL = 'https://kberezikov919.github.io/novy-god-2027/';
   const SITE_TITLE = 'Шар добрых предсказаний';
   const SHARE_TEXT = 'Загляните в шар – он выберет для вас добрые предсказания на 2027 год. Только три, и только хорошие.';
-  const FOLD_MS = 260;
-  const UNFOLD_MS = 480;
+  const SHAKE_MS = 1250;
+  const SHAKE_PAUSE_MS = 380;
+  const FOLD_MS = 430;
+  const UNFOLD_MS = 740;
 
   let drawn = [];
   let active = 0;
@@ -250,67 +252,121 @@
     return audioCtx;
   }
 
-  function tone(ctx, type, freq, start, dur, peak, glideTo) {
+  function tone(ctx, type, freq, start, dur, peak, glideTo, dest) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, start);
     if (glideTo) osc.frequency.exponentialRampToValueAtTime(glideTo, start + dur);
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(peak, start + Math.min(0.02, dur * 0.25));
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), start + Math.min(0.018, dur * 0.22));
     gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(dest || ctx.destination);
     osc.start(start);
-    osc.stop(start + dur + 0.03);
+    osc.stop(start + dur + 0.04);
   }
 
-  function swish(ctx, start, dur, fromFreq, toFreq, peak, q) {
-    const length = Math.max(1, Math.floor(ctx.sampleRate * dur));
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i += 1) data[i] = Math.random() * 2 - 1;
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.Q.value = q || 0.8;
-    filter.frequency.setValueAtTime(fromFreq, start);
-    filter.frequency.exponentialRampToValueAtTime(toFreq, start + dur);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(peak, start + dur * 0.3);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-    source.connect(filter).connect(gain).connect(ctx.destination);
-    source.start(start);
-    source.stop(start + dur + 0.02);
+  /* Колокольчик музыкальной шкатулки: основной тон, октавный обертон, стеклянный призвук и мягкий низ. */
+  function bell(ctx, freq, start, dur, peak, dest) {
+    tone(ctx, "sine", freq, start, dur, peak, null, dest);
+    tone(ctx, "sine", freq * 2.004, start, dur * 0.55, peak * 0.3, null, dest);
+    tone(ctx, "triangle", freq * 3.01, start, dur * 0.26, peak * 0.1, null, dest);
+    tone(ctx, "sine", freq * 0.5, start, dur * 1.08, peak * 0.24, null, dest);
   }
+
+  /* Шина с лёгким эхом для мелодий. */
+  function echoBus(ctx, delay, feedback, wet) {
+    const input = ctx.createGain();
+    input.gain.value = 1;
+    input.connect(ctx.destination);
+    const line = ctx.createDelay(1.2);
+    line.delayTime.value = delay;
+    const loop = ctx.createGain();
+    loop.gain.value = feedback;
+    const out = ctx.createGain();
+    out.gain.value = wet;
+    input.connect(line);
+    line.connect(loop);
+    loop.connect(line);
+    line.connect(out);
+    out.connect(ctx.destination);
+    return input;
+  }
+
+  /* Мелодия: [частота, длительность в долях]; unit — длительность доли в секундах. Возвращает время окончания. */
+  function playMelody(ctx, notes, start, unit, peak, dest) {
+    let cursor = start;
+    notes.forEach(([freq, beats]) => {
+      const ring = Math.max(0.42, beats * unit * 2.1);
+      bell(ctx, freq, cursor, ring, peak, dest);
+      cursor += beats * unit;
+    });
+    return cursor;
+  }
+
+  /* Встряска: мелкие льдинки и снежинки пересыпаются в стеклянном сосуде. */
+  function playIce(ctx, start, dur) {
+    const scale = [2093, 2349, 2637, 3136, 3520, 4186, 4699, 5274];
+    let seed = 20270101;
+    const next = () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < 30; i += 1) {
+      const k = next();
+      const when = start + 0.02 + Math.pow(next(), 0.85) * dur;
+      const freq = scale[Math.floor(next() * scale.length)] * (0.95 + next() * 0.1);
+      const fade = Math.max(0.35, 1 - 0.55 * ((when - start) / dur));
+      const peak = (0.045 + next() * 0.05) * fade;
+      const len = 0.07 + next() * 0.2;
+      tone(ctx, "sine", freq, when, len, peak);
+      tone(ctx, "sine", freq * 2.76, when, len * 0.55, peak * 0.3);
+      if (k > 0.72) tone(ctx, "triangle", 260 + next() * 140, when, 0.06, 0.035, 200 + next() * 80);
+    }
+  }
+
+  /* Ноты (звонко, как у музыкальной шкатулки) */
+  const NOTE = {
+    C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880, Bb5: 932.33,
+    C6: 1046.5, D6: 1174.66, E6: 1318.5, G6: 1568, C7: 2093
+  };
+  /* Jingle Bells (припев, общественное достояние) – музыкальный проигрыш при появлении предсказания */
+  const MELODY_REVEAL = [
+    [NOTE.E5, 0.5], [NOTE.E5, 0.5], [NOTE.E5, 1],
+    [NOTE.E5, 0.5], [NOTE.E5, 0.5], [NOTE.E5, 1],
+    [NOTE.E5, 0.5], [NOTE.G5, 0.5], [NOTE.C5, 0.5], [NOTE.D5, 0.5], [NOTE.E5, 1.75],
+    [NOTE.C5, 0.5], [NOTE.E5, 0.5], [NOTE.G5, 0.5], [NOTE.C6, 1.4]
+  ];
+  /* «В лесу родилась ёлочка» (Л. Бекман, 1905) – для переключения предсказаний 1-2-3 */
+  const MELODY_TAB = [
+    [NOTE.C5, 0.5], [NOTE.A5, 0.5], [NOTE.A5, 0.5], [NOTE.G5, 0.5], [NOTE.A5, 0.5], [NOTE.F5, 1], [NOTE.C5, 0.5], [NOTE.C5, 0.5],
+    [NOTE.C5, 0.5], [NOTE.A5, 0.5], [NOTE.A5, 0.5], [NOTE.Bb5, 0.5], [NOTE.D6, 0.5], [NOTE.C6, 1]
+  ];
 
   function playSound(name) {
     if (!soundOn) return;
     const ctx = getAudio();
     if (!ctx) return;
-    const t = ctx.currentTime + 0.012;
+    const t = ctx.currentTime + 0.015;
     try {
-      if (name === 'tap') {
-        tone(ctx, 'sine', 660, t, 0.09, 0.1, 880);
-        tone(ctx, 'triangle', 330, t, 0.06, 0.04);
-      } else if (name === 'shake') {
-        swish(ctx, t, 0.9, 800, 2400, 0.075, 0.7);
-        swish(ctx, t + 0.12, 0.7, 2400, 700, 0.05, 0.7);
-        const bells = [1760, 2217, 2637, 2093, 2960, 2349];
-        bells.forEach((freq, index) => {
-          tone(ctx, 'sine', freq, t + 0.06 + index * 0.11, 0.3, 0.035);
+      if (name === "tap") {
+        tone(ctx, "sine", 740, t, 0.08, 0.06, 900);
+        tone(ctx, "sine", 370, t, 0.05, 0.028);
+      } else if (name === "shake") {
+        playIce(ctx, t, SHAKE_MS / 1000 - 0.05);
+      } else if (name === "reveal") {
+        const bus = echoBus(ctx, 0.26, 0.26, 0.22);
+        playMelody(ctx, MELODY_REVEAL, t, 0.4, 0.21, bus);
+      } else if (name === "tab") {
+        const bus = echoBus(ctx, 0.24, 0.22, 0.18);
+        playMelody(ctx, MELODY_TAB, t, 0.36, 0.15, bus);
+      } else if (name === "send") {
+        const bus = echoBus(ctx, 0.22, 0.25, 0.2);
+        const run = [[NOTE.C5, 0.5], [NOTE.E5, 0.5], [NOTE.G5, 0.5], [NOTE.C6, 0.5], [NOTE.E6, 0.5], [NOTE.G6, 0.5], [NOTE.C7, 0.9]];
+        const end = playMelody(ctx, run, t, 0.19, 0.17, bus);
+        [NOTE.C6, NOTE.E6, NOTE.G6, NOTE.C7].forEach((freq, index) => {
+          bell(ctx, freq, end + index * 0.045, 1.0, 0.13, bus);
         });
-      } else if (name === 'fold') {
-        swish(ctx, t, 0.26, 1900, 480, 0.06, 0.9);
-      } else if (name === 'unfold') {
-        swish(ctx, t, 0.46, 420, 2100, 0.06, 0.9);
-        tone(ctx, 'sine', 1318.5, t + 0.26, 0.38, 0.055);
-        tone(ctx, 'sine', 1975.5, t + 0.33, 0.42, 0.045);
-      } else if (name === 'send') {
-        tone(ctx, 'triangle', 1318.5, t, 0.16, 0.075);
-        tone(ctx, 'sine', 1760, t + 0.09, 0.3, 0.07);
-        tone(ctx, 'sine', 2637, t + 0.09, 0.24, 0.025);
       }
     } catch (error) {
       /* Звук не должен ломать игру. */
@@ -380,14 +436,13 @@
     fortunePaper.classList.remove('is-unfolding');
     void fortunePaper.offsetWidth;
     fortunePaper.classList.add('is-folding');
-    playSound('fold');
 
     cardTimer = window.setTimeout(() => {
       paintCard();
       fortunePaper.classList.remove('is-folding');
       void fortunePaper.offsetWidth;
       fortunePaper.classList.add('is-unfolding');
-      playSound('unfold');
+      playSound(options.sound === 'tab' ? 'tab' : 'reveal');
       cardTimer = window.setTimeout(() => {
         fortunePaper.classList.remove('is-unfolding');
         cardAnimating = false;
@@ -469,7 +524,7 @@
     if (isBusy || cardAnimating || index === active || index < 0 || index >= drawn.length) return;
     active = index;
     saveState();
-    renderCard({ animate: true });
+    renderCard({ animate: true, sound: 'tab' });
     renderHistory();
   }
 
@@ -486,7 +541,7 @@
     drawn.push(pick.id);
     active = drawn.length - 1;
     saveState();
-    renderCard({ animate: true });
+    renderCard({ animate: true, sound: 'reveal' });
     renderHistory();
     trackGoal('shake_' + drawn.length);
     trackGoal('shake', { attempt: drawn.length, prediction: pick.id });
@@ -512,11 +567,11 @@
       drawPrediction();
       isBusy = false;
       renderControls();
-    }, reduced ? 0 : 640);
+    }, reduced ? 0 : SHAKE_MS + SHAKE_PAUSE_MS);
 
     animTimer = window.setTimeout(() => {
       stage.classList.remove('is-shaking');
-    }, reduced ? 0 : 980);
+    }, reduced ? 0 : SHAKE_MS);
   }
 
   /* ---------- Снег внутри шара ---------- */
