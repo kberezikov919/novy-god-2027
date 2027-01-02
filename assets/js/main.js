@@ -132,6 +132,20 @@
     }
   }
 
+  function trackPrediction(step, pick) {
+    try {
+      const counterId = window.YM_COUNTER_ID;
+      if (typeof window.ym === 'function' && counterId && pick) {
+        const params = {};
+        params['pred_' + step] = pick.id;
+        params['tag_' + step] = pick.tag;
+        window.ym(counterId, 'params', params);
+      }
+    } catch (error) {
+      /* Если счётчик недоступен, игре это не мешает. */
+    }
+  }
+
   /* ---------- Метрика: разметка источников и пересылок ---------- */
 
   const TRACK_KEY = 'snow-globe-2027-track-v1';
@@ -836,6 +850,7 @@
     renderCard({ animate: true, sound: 'reveal' });
     renderHistory();
     trackGoal('shake_' + drawn.length);
+    trackPrediction(drawn.length, pick);
   }
 
   function handleShake() {
