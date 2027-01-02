@@ -132,6 +132,174 @@
     }
   }
 
+  /* ---------- Метрика: разметка источников и пересылок ---------- */
+
+  const TRACK_KEY = 'snow-globe-2027-track-v1';
+  const DEFAULT_CAMPAIGN = 'ny2027';
+  const TRACK_VALUE_RE = /^[a-zA-Z0-9_.-]{1,48}$/;
+
+  let TRACK = null;
+
+  function cleanTrackValue(value) {
+    if (!value) return '';
+    const text = String(value).trim().slice(0, 48);
+    return TRACK_VALUE_RE.test(text) ? text : '';
+  }
+
+  function makeVisitorCode() {
+    try {
+      const bytes = new Uint8Array(4);
+      window.crypto.getRandomValues(bytes);
+      return 'u-' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    } catch (error) {
+      return 'u-' + Math.random().toString(36).slice(2, 10);
+    }
+  }
+
+  function detectPlatform() {
+    const ua = navigator.userAgent || '';
+    if (/Android/i.test(ua)) return 'android';
+    if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+    return 'desktop';
+  }
+
+  function detectAppHint() {
+    const ua = navigator.userAgent || '';
+    const checks = [
+      [/Telegram/i, 'telegram'],
+      [/VKAndroidApp|VKiOS|VKApp/i, 'vk'],
+      [/WhatsApp/i, 'whatsapp'],
+      [/Instagram/i, 'instagram'],
+      [/OKAndroidApp|OdklBot|OKApp/i, 'ok'],
+      [/MaxApp|MAX Messenger|max\.ru/i, 'max'],
+      [/FBAN|FBAV/i, 'facebook'],
+      [/TikTok/i, 'tiktok'],
+      [/YaBrowser/i, 'yandex_browser']
+    ];
+    for (let i = 0; i < checks.length; i += 1) {
+      if (checks[i][0].test(ua)) return checks[i][1];
+    }
+    return 'web';
+  }
+
+  function readTrackStore() {
+    try {
+      const raw = window.localStorage.getItem(TRACK_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  function saveTrackStore(store) {
+    try {
+      window.localStorage.setItem(TRACK_KEY, JSON.stringify(store));
+    } catch (error) {
+      /* Приватный режим – метки всё равно уйдут в Метрику из текущего визита. */
+    }
+  }
+
+  function initTracking() {
+    try {
+      const query = new URLSearchParams(window.location.search);
+      const utmSource = cleanTrackValue(query.get('utm_source'));
+      const utmMedium = cleanTrackValue(query.get('utm_medium'));
+      const utmCampaign = cleanTrackValue(query.get('utm_campaign')) || DEFAULT_CAMPAIGN;
+      const utmContent = cleanTrackValue(query.get('utm_content'));
+      const rawRef = cleanTrackValue(query.get('ref'));
+      const rawTo = cleanTrackValue(query.get('to'));
+      const rawGen = parseInt(query.get('g'), 10);
+      const stored = readTrackStore();
+      const platform = detectPlatform();
+      const appHint = detectAppHint();
+
+      let entry = 'direct';
+      let channel = 'direct';
+      let inviter = '';
+      let code = cleanTrackValue(stored.code);
+      let gen = Number.isInteger(stored.gen) ? stored.gen : 1;
+      const campaign = utmCampaign;
+
+      if (utmSource === 'owner') {
+        /* Служебная ссылка «я проверяю сайт». */
+        entry = 'owner';
+        channel = 'owner';
+        code = 'owner';
+        gen = 0;
+      } else if (rawTo) {
+        /* Персональная ссылка из рассылки. */
+        entry = 'owner_dm';
+        channel = utmSource || 'other';
+        code = rawTo;
+        inviter = rawRef || 'owner';
+        gen = rawGen > 0 ? rawGen : 1;
+      } else if (rawRef) {
+        /* Переход по кнопке «Отправить ссылку» или «Скопировать ссылку». */
+        entry = 'share';
+        channel = utmSource || 'share';
+        inviter = rawRef;
+        if (!code) code = makeVisitorCode();
+        gen = rawGen > 0 ? rawGen : (Number.isInteger(stored.gen) ? stored.gen + 1 : 2);
+      } else if (utmSource && utmSource !== 'share') {
+        /* Публичная ссылка: ВК, Телеграм, канал и т.п. */
+        entry = 'public';
+        channel = utmSource;
+        if (!code) code = makeVisitorCode();
+        gen = rawGen > 0 ? rawGen : 1;
+      } else {
+        /* Прямой заход или возврат по закладке. */
+        if (!code) code = makeVisitorCode();
+        gen = rawGen > 0 ? rawGen : gen;
+      }
+
+      const first = stored.first && typeof stored.first === 'object'
+        ? stored.first
+        : { channel, inviter, entry, gen, campaign };
+      const state = { code, gen, campaign: stored.campaign || campaign, first };
+      saveTrackStore(state);
+
+      const counterId = window.YM_COUNTER_ID;
+      if (typeof window.ym === 'function' && counterId) {
+        window.ym(counterId, 'params', {
+          level1: code,
+          level2: inviter,
+          level3: channel,
+          level4: entry,
+          level5: String(gen),
+          level6: campaign,
+          level7: platform,
+          level8: appHint,
+          level9: utmContent,
+          level10: utmMedium
+        });
+        window.ym(counterId, 'userParams', {
+          level1: code,
+          level2: first.channel || '',
+          level3: first.inviter || '',
+          level4: first.entry || '',
+          level5: first.campaign || ''
+        });
+      }
+
+      return { code, gen, campaign: state.campaign, entry, channel, inviter };
+    } catch (error) {
+      return { code: 'u-unknown', gen: 1, campaign: DEFAULT_CAMPAIGN, entry: 'direct', channel: 'direct', inviter: '' };
+    }
+  }
+
+  function buildShareUrl() {
+    const track = TRACK || { code: 'u-unknown', gen: 1, campaign: DEFAULT_CAMPAIGN };
+    const query = new URLSearchParams();
+    query.set('utm_source', 'share');
+    query.set('utm_medium', 'referral');
+    query.set('utm_campaign', track.campaign || DEFAULT_CAMPAIGN);
+    query.set('ref', track.code || 'u-unknown');
+    query.set('g', String((Number.isInteger(track.gen) ? track.gen : 1) + 1));
+    return SITE_URL + '?' + query.toString();
+  }
+
   const $ = (id) => document.getElementById(id);
 
   const card = $('fortune');
@@ -819,7 +987,7 @@
   async function handleCopy() {
     if (!copyButton || !copyLabel || !siteLink) return;
     playSound('tap');
-    const copied = await copyText(siteLink.href);
+    const copied = await copyText(buildShareUrl());
 
     window.clearTimeout(copyTimer);
     copyButton.classList.toggle('is-copied', copied);
@@ -847,7 +1015,7 @@
     window.clearTimeout(sendLinkShakeTimer);
     sendLinkShakeTimer = window.setTimeout(() => sendLink.classList.remove('is-shaking'), 1300);
 
-    const url = siteLink ? siteLink.href : SITE_URL;
+    const url = buildShareUrl();
     const shareData = { title: SITE_TITLE, text: SHARE_TEXT, url: url };
     let outcome = '';
     let shared = false;
@@ -969,6 +1137,8 @@
   }
 
   /* ---------- Запуск ---------- */
+
+  TRACK = initTracking();
 
   const saved = loadState();
   drawn = saved.drawn;
