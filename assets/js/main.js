@@ -262,25 +262,24 @@
 
       const counterId = window.YM_COUNTER_ID;
       if (typeof window.ym === 'function' && counterId) {
-        window.ym(counterId, 'params', {
-          level1: code,
-          level2: inviter,
-          level3: channel,
-          level4: entry,
-          level5: String(gen),
-          level6: campaign,
-          level7: platform,
-          level8: appHint,
-          level9: utmContent,
-          level10: utmMedium
-        });
-        window.ym(counterId, 'userParams', {
-          level1: code,
-          level2: first.channel || '',
-          level3: first.inviter || '',
-          level4: first.entry || '',
-          level5: first.campaign || ''
-        });
+        const visitParams = { level1: code };
+        if (inviter) visitParams.level2 = inviter;
+        if (channel) visitParams.level3 = channel;
+        if (entry) visitParams.level4 = entry;
+        visitParams.level5 = String(gen);
+        if (campaign) visitParams.level6 = campaign;
+        if (platform) visitParams.level7 = platform;
+        if (appHint) visitParams.level8 = appHint;
+        if (utmContent) visitParams.level9 = utmContent;
+        if (utmMedium) visitParams.level10 = utmMedium;
+        window.ym(counterId, 'params', visitParams);
+
+        const userParams = { level1: code };
+        if (first.channel) userParams.level2 = first.channel;
+        if (first.inviter) userParams.level3 = first.inviter;
+        if (first.entry) userParams.level4 = first.entry;
+        if (first.campaign) userParams.level5 = first.campaign;
+        window.ym(counterId, 'userParams', userParams);
       }
 
       return { code, gen, campaign: state.campaign, entry, channel, inviter };
@@ -834,7 +833,7 @@
     renderCard({ animate: true, sound: 'reveal' });
     renderHistory();
     trackGoal('shake_' + drawn.length);
-    trackGoal('shake', { attempt: drawn.length, prediction: pick.id });
+    trackGoal('shake');
   }
 
   function handleShake() {
@@ -1038,7 +1037,7 @@
       outcome = copied ? 'copied' : 'failed';
     }
 
-    trackGoal('share_link', { result: outcome });
+    trackGoal('share_link');
     if (outcome === 'shared' || outcome === 'copied') {
       playSound('send');
       if (outcome === 'copied') trackGoal('link_copy');
