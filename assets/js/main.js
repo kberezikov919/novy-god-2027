@@ -294,6 +294,7 @@
     query.set('utm_source', 'share');
     query.set('utm_medium', 'referral');
     query.set('utm_campaign', track.campaign || DEFAULT_CAMPAIGN);
+    query.set('utm_content', track.code || 'u-unknown');
     query.set('ref', track.code || 'u-unknown');
     query.set('g', String((Number.isInteger(track.gen) ? track.gen : 1) + 1));
     return SITE_URL + '?' + query.toString();
