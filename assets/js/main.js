@@ -836,7 +836,6 @@
     renderCard({ animate: true, sound: 'reveal' });
     renderHistory();
     trackGoal('shake_' + drawn.length);
-    trackGoal('shake');
   }
 
   function handleShake() {
