@@ -262,23 +262,25 @@
 
       const counterId = window.YM_COUNTER_ID;
       if (typeof window.ym === 'function' && counterId) {
-        const visitParams = { level1: code };
-        if (inviter) visitParams.level2 = inviter;
-        if (channel) visitParams.level3 = channel;
-        if (entry) visitParams.level4 = entry;
-        visitParams.level5 = String(gen);
-        if (campaign) visitParams.level6 = campaign;
-        if (platform) visitParams.level7 = platform;
-        if (appHint) visitParams.level8 = appHint;
-        if (utmContent) visitParams.level9 = utmContent;
-        if (utmMedium) visitParams.level10 = utmMedium;
+        const visitParams = {
+          code,
+          channel,
+          entry,
+          gen: String(gen),
+          campaign,
+          platform,
+          app: appHint
+        };
+        if (inviter) visitParams.inviter = inviter;
+        if (utmContent) visitParams.placement = utmContent;
+        if (utmMedium) visitParams.medium = utmMedium;
         window.ym(counterId, 'params', visitParams);
 
-        const userParams = { level1: code };
-        if (first.channel) userParams.level2 = first.channel;
-        if (first.inviter) userParams.level3 = first.inviter;
-        if (first.entry) userParams.level4 = first.entry;
-        if (first.campaign) userParams.level5 = first.campaign;
+        const userParams = { first_code: code };
+        if (first.channel) userParams.first_channel = first.channel;
+        if (first.inviter) userParams.first_inviter = first.inviter;
+        if (first.entry) userParams.first_entry = first.entry;
+        if (first.campaign) userParams.first_campaign = first.campaign;
         window.ym(counterId, 'userParams', userParams);
       }
 
